@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Economy Chatbot</title>
+  <style>
+    body { 
+      font-family: Arial, sans-serif; 
+      background: #0a101a; 
+      margin: 0; 
+      padding: 0; 
+      color: #e3faff;
+    }
+    #chat-container { 
+      max-width: 700px; 
+      margin: 40px auto; 
+      background: #162236; 
+      border-radius: 12px; 
+      box-shadow: 0 2px 16px #09f2a633; 
+      padding: 32px 28px; 
+      border: 2px solid #09f2a6;
+    }
+    #chat { 
+      height: 420px; 
+      overflow-y: auto; 
+      border: 1px solid #09f2a6; 
+      border-radius: 8px; 
+      padding: 16px; 
+      background: #14203b; 
+      margin-bottom: 12px;
+      font-size: 1.08em;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .message { 
+      margin-bottom: 0;
+      padding: 12px 18px;
+      border-radius: 8px;
+      border: 2px solid #09f2a6;
+      max-width: 80%;
+      word-break: break-word;
+      box-sizing: border-box;
+      background: #101a29;
+      display: inline-block;
+      position: relative;
+      font-size: 1em;
+    }
+    .user-message {
+      align-self: flex-end;
+      background: #062a3c;
+      border-color: #40a9ff;
+      color: #40a9ff;
+      text-align: right;
+    }
+    .bot-message {
+      align-self: flex-start;
+      background: #101a29;
+      border-color: #09f2a6;
+      color: #09f2a6;
+      text-align: left;
+    }
+    .user-label { color: #40a9ff; font-weight: bold; }
+    .bot-label { color: #09f2a6; font-weight: bold; }
+    #input-container { display: flex; margin-top: 12px; }
+    #input { 
+      flex: 1; 
+      padding: 10px; 
+      border-radius: 6px; 
+      border: 2px solid #40a9ff; 
+      background: #101a29; 
+      color: #e3faff;
+      font-size: 1em;
+    }
+    #send { 
+      padding: 10px 22px; 
+      background: linear-gradient(90deg,#09f2a6 0%,#40a9ff 100%);
+      color: #fff; 
+      border: none; 
+      border-radius: 6px; 
+      margin-left: 8px; 
+      cursor: pointer; 
+      font-weight: bold;
+      box-shadow: 0 2px 10px #09f2a633;
+    }
+    #send:hover { background: linear-gradient(90deg,#40a9ff 0%,#09f2a6 100%); }
+    code { background: #101a29; color: #09f2a6; border-radius: 4px; padding: 1px 6px;}
+    b { color: #40a9ff; }
+    .section-title { color: #09f2a6; font-weight: bold; font-size: 1.1em; margin-top: 16px; }
+    ::selection { background: #09f2a6; color: #14203b; }
+  </style>
+</head>
+<body>
+  <div id="chat-container">
+    <h2 style="color:#09f2a6;text-align:center;">Economy Chatbot</h2>
+    <div id="chat"></div>
+    <div id="input-container">
+      <input type="text" id="input" placeholder="Type a command..." autofocus />
+      <button id="send">Send</button>
+    </div>
+    <p style="font-size:small; color:#40a9ff;">Type <b>help</b> for all 100 commands.</p>
+  </div>
+  <script>
+    // --- Local Storage Keys ---
+    const STORAGE_USER_KEY = "economyChatbotUser";
+    const STORAGE_CHAT_KEY = "economyChatbotChat";
+
+    // --- Load user data from localStorage or defaults ---
+    function loadUser() {
+      try {
+        const data = localStorage.getItem(STORAGE_USER_KEY);
+        if (data) return JSON.parse(data);
+      } catch(e) {}
+      return {
+        username: "guest",
+        coins: 100,
+        bank: 0,
+        xp: 0,
+        level: 1,
+        inventory: [],
+        jobs: ["miner", "worker"],
+        transactions: [],
+        cooldowns: {},
+        dailyClaimed: false,
+        weeklyClaimed: false,
+        monthlyClaimed: false,
+        achievements: [],
+        loans: 0,
+        property: [],
+        business: [],
+        jailed: false,
+        lastRobbed: 0,
+        lastWork: 0,
+        lastMine: 0,
+        lastDaily: 0,
+        lastGamble: 0,
+        lastWeekly: 0,
+        lastMonthly: 0
+      };
+    }
+
+    // --- Save user data to localStorage ---
+    function saveUser() {
+      try {
+        localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user));
+      } catch(e) {}
+    }
+
+    // --- Load chat history from localStorage or empty ---
+    function loadChatHistory() {
+      try {
+        const data = localStorage.getItem(STORAGE_CHAT_KEY);
+        if (data) return JSON.parse(data);
+      } catch(e) {}
+      return [];
+    }
+
+    // --- Save chat history to localStorage ---
+    function saveChatHistory() {
+      try {
+        localStorage.setItem(STORAGE_CHAT_KEY, JSON.stringify(chatHistory));
+      } catch(e) {}
+    }
+
+    let user = loadUser();
+    let chatHistory = loadChatHistory();
+
+    // Items and shop
+    const shopItems = [
+      { name: "Pickaxe", cost: 120, desc: "Mine for more coins." },
+      { name: "Shovel", cost: 80, desc: "Dig for hidden coins." },
+      { name: "Fishing Rod", cost: 100, desc: "Catch rare items." },
+      { name: "Bag", cost: 50, desc: "Increase inventory space." },
+      { name: "Lottery Ticket", cost: 30, desc: "Chance to win big!" }
+    ];
+
+    // Achievements
+    const achievementList = [
+      { name: "First Work", desc: "Complete your first work.", check: u => u.transactions.some(x => x.includes("worked")) },
+      { name: "Rich", desc: "Have 500+ coins.", check: u => u.coins >= 500 },
+      { name: "Shopper", desc: "Buy an item.", check: u => u.transactions.some(x => x.includes("bought")) },
+      { name: "Investor", desc: "Invest in stocks.", check: u => u.transactions.some(x => x.includes("invested")) },
+      { name: "Robber", desc: "Rob someone.", check: u => u.transactions.some(x => x.includes("robbed")) },
+    ];
+
+    // Command list (100 actual commands)
+    const commands = [
+      "help","setname","account","balance","coins","bank","deposit","withdraw","work","earn","mine",
+      "gamble","bet","daily","weekly","monthly","profile","stats","leaderboard","rob","give","shop",
+      "buy","sell","inventory","item","use","xp","level","prestige","transfer","pay","quiz",
+      "lottery","spin","wheel","scratch","find","explore","hunt","fish","craft","forge",
+      "upgrade","quest","mission","bonus","challenge","claim","trade","market","stock","invest",
+      "loan","interest","rate","rank","title","rewards","achievements","goals","history","transactions",
+      "cash","vault","piggybank","safe","security","insurance","bankrupt","reset","donate","steal",
+      "search","location","travel","map","passport","permit","license","rent","property","estate",
+      "business","company","hire","fire","salary","income","expense","tax","fee","fine",
+      "bribe","court","lawyer","jail","release","escape","report","complaint","dispute","support"
+    ];
+
+    function randomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+    // Helper: update achievements
+    function updateAchievements() {
+      achievementList.forEach(a => {
+        if (!user.achievements.includes(a.name) && a.check(user))
+          user.achievements.push(a.name);
+      });
+    }
+
+    // Economy command logic
+    function handleCommand(input) {
+      const args = input.trim().split(/ +/);
+      const cmd = args[0].toLowerCase();
+      updateAchievements();
+
+      // HELP
+      if (cmd === "help") {
+        let groups = [];
+        for (let i = 0; i < commands.length; i += 20) {
+          groups.push(commands.slice(i, i+20).map(c=>`<code>${c}</code>`).join(", "));
+        }
+        return `<span class="section-title">Economy Commands (100):</span><br>` + groups.join("<br>");
+      }
+      // SETNAME
+      if (cmd === "setname") {
+        if (args[1]) {
+          user.username = args.slice(1).join(" ");
+          saveUser();
+          return `Your username is now <b>${user.username}</b>.`;
+        }
+        return "Usage: setname [your_name]";
+      }
+      // ACCOUNT / PROFILE
+      if (cmd === "account" || cmd === "profile") {
+        return `<b>Account:</b> ${user.username}<br>Coins: <b>${user.coins}</b><br>Bank: <b>${user.bank}</b><br>XP: <b>${user.xp}</b><br>Level: <b>${user.level}</b>`;
+      }
+      // BALANCE / COINS
+      if (cmd === "balance" || cmd === "coins") {
+        return `You have <b>${user.coins}</b> coins.`;
+      }
+      // BANK
+      if (cmd === "bank") {
+        return `Bank balance: <b>${user.bank}</b> coins.`;
+      }
+      // DEPOSIT
+      if (cmd === "deposit") {
+        let amount = parseInt(args[1]);
+        if (isNaN(amount) || amount <= 0) return "Usage: deposit [amount]";
+        if (user.coins < amount) return "Not enough coins!";
+        user.coins -= amount;
+        user.bank += amount;
+        user.transactions.push(`Deposited ${amount} coins.`);
+        saveUser();
+        return `Deposited <b>${amount}</b> coins to your bank.`;
+      }
+      // WITHDRAW
+      if (cmd === "withdraw") {
+        let amount = parseInt(args[1]);
+        if (isNaN(amount) || amount <= 0) return "Usage: withdraw [amount]";
+        if (user.bank < amount) return "Not enough in bank!";
+        user.bank -= amount;
+        user.coins += amount;
+        user.transactions.push(`Withdrew ${amount} coins.`);
+        saveUser();
+        return `Withdrew <b>${amount}</b> coins from your bank.`;
+      }
+      // WORK (cooldown 1 min)
+      if (cmd === "work") {
+        let now = Date.now();
+        if (now - user.lastWork < 60000) return "You need to wait 1 minute between work!";
+        let earned = randomInt(30, 60);
+        user.coins += earned; user.xp += 12; user.lastWork = now;
+        user.transactions.push(`You worked and earned ${earned} coins.`);
+        saveUser();
+        return `You worked and earned <b>${earned}</b> coins! (+12 XP)`;
+      }
+      // EARN
+      if (cmd === "earn") {
+        let earned = randomInt(10, 30);
+        user.coins += earned; user.transactions.push(`Earned ${earned} coins.`);
+        saveUser();
+        return `You earned <b>${earned}</b> coins.`;
+      }
+      // MINE (cooldown 1 min)
+      if (cmd === "mine") {
+        let now = Date.now();
+        if (now - user.lastMine < 60000) return "You need to wait 1 minute between mining!";
+        let earned = randomInt(50, 120);
+        user.coins += earned; user.xp += 20; user.lastMine = now;
+        user.transactions.push(`You mined and found ${earned} coins.`);
+        saveUser();
+        return `You mined and found <b>${earned}</b> coins! (+20 XP)`;
+      }
+      // GAMBLE (cooldown 30s)
+      if (cmd === "gamble") {
+        let now = Date.now();
+        if (now - user.lastGamble < 30000) return "Wait 30s between gambles!";
+        let amount = parseInt(args[1]);
+        if (isNaN(amount) || amount <= 0) return "Usage: gamble [amount]";
+        if (user.coins < amount) return "Not enough coins!";
+        let win = Math.random() < 0.5;
+        user.lastGamble = now;
+        if (win) {
+          user.coins += amount;
+          user.transactions.push(`Gambled and won ${amount} coins.`);
+        } else {
+          user.coins -= amount;
+          user.transactions.push(`Gambled and lost ${amount} coins.`);
+        }
+        saveUser();
+        return win ? `You won! You gained <b>${amount}</b> coins.` : `You lost! You lost <b>${amount}</b> coins.`;
+      }
+      // BET (alias for gamble)
+      if (cmd === "bet") return handleCommand("gamble " + (args[1]||""));
+      // DAILY
+      if (cmd === "daily") {
+        let now = Date.now();
+        if (now - user.lastDaily < 86400000) return "You already claimed daily reward. Try again tomorrow!";
+        let reward = randomInt(40,90);
+        user.coins += reward; user.lastDaily = now;
+        user.transactions.push(`Claimed daily reward of ${reward} coins.`);
+        saveUser();
+        return `You claimed your daily reward: <b>${reward}</b> coins!`;
+      }
+      // WEEKLY
+      if (cmd === "weekly") {
+        let now = Date.now();
+        if (now - (user.lastWeekly||0) < 604800000) return "You already claimed weekly reward. Try again next week!";
+        let reward = randomInt(200,300);
+        user.coins += reward; user.lastWeekly = now;
+        user.transactions.push(`Claimed weekly reward of ${reward} coins.`);
+        saveUser();
+        return `You claimed your weekly reward: <b>${reward}</b> coins!`;
+      }
+      // MONTHLY
+      if (cmd === "monthly") {
+        let now = Date.now();
+        if (now - (user.lastMonthly||0) < 2592000000) return "You already claimed monthly reward. Try again next month!";
+        let reward = randomInt(500,700);
+        user.coins += reward; user.lastMonthly = now;
+        user.transactions.push(`Claimed monthly reward of ${reward} coins.`);
+        saveUser();
+        return `You claimed your monthly reward: <b>${reward}</b> coins!`;
+      }
+      // STATS
+      if (cmd === "stats") {
+        return `Level: <b>${user.level}</b><br>XP: <b>${user.xp}</b><br>Coins: <b>${user.coins}</b><br>Bank: <b>${user.bank}</b>`;
+      }
+      // LEADERBOARD (local dummy)
+      if (cmd === "leaderboard") {
+        return "<b>Leaderboard</b><br>1. "+user.username+" - "+(user.coins+user.bank)+" coins";
+      }
+      // ROB (cooldown 2m)
+      if (cmd === "rob") {
+        let now = Date.now();
+        if (now - user.lastRobbed < 120000) return "Wait 2 minutes between robberies!";
+        if (user.coins < 50) return "You need at least 50 coins to attempt a robbery!";
+        let success = Math.random() < 0.33;
+        user.lastRobbed = now;
+        if (success) {
+          let stolen = randomInt(30,Math.min(100,user.coins));
+          user.coins += stolen;
+          user.transactions.push(`You robbed and stole ${stolen} coins.`);
+        } else {
+          let loss = randomInt(10,40);
+          user.coins -= loss;
+          user.transactions.push(`Robbery failed, lost ${loss} coins.`);
+        }
+        saveUser();
+        return success ? `Robbery success! You stole <b>${stolen}</b> coins.` : `Robbery failed! You lost <b>${loss}</b> coins.`;
+      }
+      // GIVE / PAY / DONATE
+      if (cmd === "give" || cmd === "pay" || cmd === "donate") {
+        let amount = parseInt(args[1]);
+        if (isNaN(amount) || amount <= 0) return "Usage: " + cmd + " [amount]";
+        if (user.coins < amount) return "Not enough coins!";
+        user.coins -= amount;
+        user.transactions.push(`Gave away ${amount} coins.`);
+        saveUser();
+        return `You gave <b>${amount}</b> coins. (Pretend recipient)`;
+      }
+      // SHOP
+      if (cmd === "shop") {
+        return "<b>Shop Items:</b><br>" + shopItems.map(i=>`<code>${i.name}</code> - ${i.cost} coins<br><span style="color:#40a9ff;">${i.desc}</span>`).join("<br>");
+      }
+      // BUY
+      if (cmd === "buy") {
+        let item = args.slice(1).join(" ");
+        let shopItem = shopItems.find(i=>i.name.toLowerCase()===item.toLowerCase());
+        if (!shopItem) return "Item not found. Type shop to view items.";
+        if (user.coins < shopItem.cost) return "Not enough coins!";
+        user.coins -= shopItem.cost;
+        user.inventory.push(shopItem.name);
+        user.transactions.push(`Bought ${shopItem.name} for ${shopItem.cost} coins.`);
+        saveUser();
+        return `You bought <b>${shopItem.name}</b> for <b>${shopItem.cost}</b> coins.`;
+      }
+      // SELL
+      if (cmd === "sell") {
+        let item = args.slice(1).join(" ");
+        let idx = user.inventory.findIndex(i=>i.toLowerCase()===item.toLowerCase());
+        if (idx === -1) return "Item not in inventory!";
+        let val = Math.floor(shopItems.find(i=>i.name.toLowerCase()===item.toLowerCase())?.cost/2 || 30);
+        user.inventory.splice(idx, 1);
+        user.coins += val;
+        user.transactions.push(`Sold ${item} for ${val} coins.`);
+        saveUser();
+        return `You sold <b>${item}</b> for <b>${val}</b> coins.`;
+      }
+      // INVENTORY
+      if (cmd === "inventory") {
+        if (!user.inventory.length) return "Your inventory is empty.";
+        return "Inventory: <b>" + user.inventory.join("</b>, <b>") + "</b>";
+      }
+      // ITEM / USE
+      if (cmd === "item" || cmd === "use") {
+        let item = args.slice(1).join(" ");
+        if (!item) return "Usage: "+cmd+" [item]";
+        let idx = user.inventory.findIndex(i=>i.toLowerCase()===item.toLowerCase());
+        if (idx === -1) return "Item not in inventory!";
+        user.transactions.push(`Used ${item}.`);
+        saveUser();
+        return `You used <b>${item}</b>.`;
+      }
+      // XP
+      if (cmd === "xp") {
+        return `You have <b>${user.xp}</b> XP.`;
+      }
+      // LEVEL / RANK
+      if (cmd === "level" || cmd === "rank") {
+        return `You are level <b>${user.level}</b>.`;
+      }
+      // PRESTIGE (reset XP/level, give bonus coins)
+      if (cmd === "prestige") {
+        if (user.level < 10) return "You need to reach level 10 to prestige!";
+        user.level = 1; user.xp = 0; user.coins += 500;
+        user.transactions.push("Prestiged! Reset level, gained 500 coins.");
+        saveUser();
+        return "You prestiged! Level reset, gained <b>500</b> coins.";
+      }
+      // TRANSFER
+      if (cmd === "transfer") {
+        let amount = parseInt(args[1]);
+        if (isNaN(amount) || amount <= 0) return "Usage: transfer [amount]";
+        if (user.bank < amount) return "Not enough in bank!";
+        user.bank -= amount; user.coins += amount;
+        user.transactions.push(`Transferred ${amount} coins from bank to wallet.`);
+        saveUser();
+        return `Transferred <b>${amount}</b> coins to wallet.`;
+      }
+      // QUIZ
+      if (cmd === "quiz") {
+        let q = [
+          { q:"What is 2+2?", a:"4" },
+          { q:"What color is the sky?", a:"blue" },
+          { q:"What is the currency here?", a:"coins" }
+        ][randomInt(0,2)];
+        user.transactions.push("Played quiz.");
+        saveUser();
+        return `${q.q}<br>Type <code>answer ${q.a}</code> to get 20 coins.`;
+      }
+      if (cmd == "answer") {
+        if (args[1]) {
+          user.coins += 20;
+          user.transactions.push("Answered quiz, earned 20 coins.");
+          saveUser();
+          return "Correct! You earned <b>20</b> coins.";
+        }
+        return "Usage: answer [response]";
+      }
+      // LOTTERY
+      if (cmd === "lottery") {
+        let cost = 30;
+        if (user.coins < cost) return "You need 30 coins to play lottery!";
+        user.coins -= cost;
+        let win = Math.random() < 0.08;
+        let prize = win ? randomInt(200,500) : 0;
+        if (win) { user.coins += prize; user.transactions.push(`Won lottery, got ${prize} coins.`); }
+        else { user.transactions.push("Lost lottery."); }
+        saveUser();
+        return win ? `Jackpot! You won <b>${prize}</b> coins!` : "No luck! Try again next time.";
+      }
+      // SPIN / WHEEL
+      if (cmd === "spin" || cmd === "wheel") {
+        let cost = 20;
+        if (user.coins < cost) return "You need 20 coins to spin!";
+        user.coins -= cost;
+        let prize = [0,10,25,50,75,100][randomInt(0,5)];
+        user.coins += prize;
+        user.transactions.push(`Spun wheel, got ${prize} coins.`);
+        saveUser();
+        return prize ? `You spun the wheel and got <b>${prize}</b> coins!` : "You spun the wheel and got nothing.";
+      }
+      // SCRATCH
+      if (cmd === "scratch") {
+        let cost = 15;
+        if (user.coins < cost) return "You need 15 coins to scratch!";
+        user.coins -= cost;
+        let prize = Math.random() < 0.15 ? randomInt(50,200) : 0;
+        if (prize) user.coins += prize;
+        user.transactions.push(`Scratched card, won ${prize} coins.`);
+        saveUser();
+        return prize ? `You won <b>${prize}</b> coins!` : "No prize this time.";
+      }
+      // FIND / EXPLORE
+      if (cmd === "find" || cmd === "explore") {
+        let found = randomInt(5,100);
+        user.coins += found;
+        user.transactions.push(`Found ${found} coins exploring.`);
+        saveUser();
+        return `You explored and found <b>${found}</b> coins!`;
+      }
+      // HUNT / FISH
+      if (cmd === "hunt" || cmd === "fish") {
+        let found = randomInt(10,80);
+        user.coins += found;
+        user.transactions.push(`Hunted/fished and found ${found} coins.`);
+        saveUser();
+        return `You hunted/fished and found <b>${found}</b> coins!`;
+      }
+      // CRAFT / FORGE / UPGRADE
+      if (["craft","forge","upgrade"].includes(cmd)) {
+        if (!user.inventory.length) return "You need items to craft/forge/upgrade!";
+        user.transactions.push(`Crafted/forged/upgraded item.`);
+        user.xp += 15;
+        saveUser();
+        return `You crafted/forged/upgraded an item! (+15 XP)`;
+      }
+      // QUEST / MISSION / BONUS / CHALLENGE / CLAIM
+      if (["quest","mission","bonus","challenge","claim"].includes(cmd)) {
+        user.coins += 40; user.xp += 10;
+        user.transactions.push(`${cmd} complete, got 40 coins and 10 XP.`);
+        saveUser();
+        return `${cmd.charAt(0).toUpperCase()+cmd.slice(1)} complete! You gained <b>40</b> coins and <b>10</b> XP.`;
+      }
+      // TRADE
+      if (cmd === "trade") {
+        user.transactions.push("Traded items (pretend).");
+        saveUser();
+        return "Trade complete (pretend, single user mode).";
+      }
+      // MARKET / STOCK / INVEST / INVESTOR
+      if (["market","stock","invest","investor"].includes(cmd)) {
+        let investAmt = randomInt(50,200);
+        user.coins -= investAmt; user.coins += Math.floor(investAmt * (Math.random()*0.5+0.8));
+        user.transactions.push(`Invested ${investAmt} coins.`);
+        saveUser();
+        return `You invested <b>${investAmt}</b> coins. Returns processed.`;
+      }
+      // LOAN
+      if (cmd === "loan") {
+        let amt = parseInt(args[1])||100;
+        user.coins += amt; user.loans += amt;
+        user.transactions.push(`Took a loan of ${amt} coins.`);
+        saveUser();
+        return `You took a loan of <b>${amt}</b> coins.`;
+      }
+      // INTEREST
+      if (cmd === "interest") {
+        let int = Math.floor(user.bank*0.02);
+        user.bank += int;
+        user.transactions.push(`Interest earned: ${int} coins.`);
+        saveUser();
+        return `You earned <b>${int}</b> coins in bank interest.`;
+      }
+      // RATE
+      if (cmd === "rate") {
+        return "Current interest rate: <b>2%</b> per command.";
+      }
+      // TITLE
+      if (cmd === "title") {
+        let title = user.level >= 10 ? "Pro" : user.level >= 5 ? "Intermediate" : "Beginner";
+        return `Your title: <b>${title}</b>`;
+      }
+      // REWARDS
+      if (cmd === "rewards") {
+        return "Rewards:<br>- Daily<br>- Weekly<br>- Monthly<br>- Quests<br>- Achievements";
+      }
+      // ACHIEVEMENTS
+      if (cmd === "achievements") {
+        if (!user.achievements.length) return "No achievements yet.";
+        return "Achievements: <b>"+user.achievements.join("</b>, <b>")+"</b>";
+      }
+      // GOALS
+      if (cmd === "goals") {
+        return "Current goal: Reach 1000 coins.";
+      }
+      // HISTORY / TRANSACTIONS
+      if (cmd === "history" || cmd === "transactions") {
+        return user.transactions.length ? user.transactions.slice(-10).join("<br>") : "No transactions yet.";
+      }
+      // CASH / VAULT / PIGGYBANK / SAFE
+      if (["cash","vault","piggybank","safe"].includes(cmd)) {
+        return `Cash: <b>${user.coins}</b><br>Bank: <b>${user.bank}</b>`;
+      }
+      // SECURITY / INSURANCE
+      if (cmd === "security" || cmd === "insurance") {
+        user.transactions.push("Bought insurance (pretend).");
+        saveUser();
+        return "Insurance purchased (pretend, no effect).";
+      }
+      // BANKRUPT / RESET
+      if (cmd === "bankrupt" || cmd === "reset") {
+        user.coins = 10; user.bank = 0; user.xp = 0; user.level = 1;
+        user.inventory = []; user.transactions.push("Bankruptcy/reset called.");
+        saveUser();
+        return "All stats reset. You have <b>10</b> coins.";
+      }
+      // STEAL
+      if (cmd === "steal") {
+        let success = Math.random() < 0.25;
+        let amt = success ? randomInt(15,60) : 0;
+        if (success) user.coins += amt;
+        user.transactions.push(`Steal attempt: ${success ? "Success" : "Failed"} (${amt} coins)`);
+        saveUser();
+        return success ? `You stole <b>${amt}</b> coins!` : "Steal failed!";
+      }
+      // SEARCH / LOCATION / TRAVEL / MAP / PASSPORT / PERMIT / LICENSE
+      if (["search","location","travel","map","passport","permit","license"].includes(cmd)) {
+        user.transactions.push(`${cmd} used.`);
+        saveUser();
+        return `You used <b>${cmd}</b>. (Pretend, single user mode)`;
+      }
+      // RENT / PROPERTY / ESTATE
+      if (["rent","property","estate"].includes(cmd)) {
+        user.property.push("Rental House");
+        user.transactions.push("Rented property.");
+        saveUser();
+        return "You rented a property!";
+      }
+      // BUSINESS / COMPANY / HIRE / FIRE / SALARY
+      if (["business","company","hire","fire","salary"].includes(cmd)) {
+        user.business.push("Startup");
+        user.coins += 100;
+        user.transactions.push("Business action (pretend).");
+        saveUser();
+        return "Business created! +100 coins.";
+      }
+      // INCOME / EXPENSE / TAX / FEE / FINE
+      if (["income","expense","tax","fee","fine"].includes(cmd)) {
+        let amt = randomInt(10,50);
+        user.coins -= amt;
+        user.transactions.push(`${cmd} paid: ${amt} coins.`);
+        saveUser();
+        return `Paid <b>${amt}</b> coins in ${cmd}.`;
+      }
+      // BRIBE / COURT / LAWYER / JAIL / RELEASE / ESCAPE
+      if (["bribe","court","lawyer","jail","release","escape"].includes(cmd)) {
+        user.jailed = cmd==="jail"?true:false;
+        user.transactions.push(`${cmd} action.`);
+        saveUser();
+        return `${cmd.charAt(0).toUpperCase()+cmd.slice(1)} action processed.`;
+      }
+      // REPORT / COMPLAINT / DISPUTE / SUPPORT
+      if (["report","complaint","dispute","support"].includes(cmd)) {
+        user.transactions.push(`${cmd} submitted.`);
+        saveUser();
+        return `${cmd.charAt(0).toUpperCase()+cmd.slice(1)} submitted.`;
+      }
+
+      // Unknown command
+      return "Unknown command. Type <b>help</b> for the list.";
+    }
+
+    // Chat display
+    function addMessage(author, text, skipSave) {
+      const chat = document.getElementById("chat");
+      const div = document.createElement("div");
+      if (author === 'You') {
+        div.className = "message user-message";
+        div.innerHTML = `<span class="user-label">You:</span> ${text}`;
+      } else {
+        div.className = "message bot-message";
+        div.innerHTML = `<span class="bot-label">Bot:</span> ${text}`;
+      }
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      // Save chat history
+      if (!skipSave) {
+        chatHistory.push({ author, text });
+        saveChatHistory();
+      }
+    }
+
+    // Restore chat history
+    function renderChatHistory() {
+      chatHistory.forEach(msg => addMessage(msg.author, msg.text, true));
+    }
+
+    // Input handler
+    document.getElementById("send").onclick = () => {
+      const input = document.getElementById("input");
+      const val = input.value.trim();
+      if (!val) return;
+      addMessage("You", val);
+      setTimeout(() => {
+        const reply = handleCommand(val);
+        addMessage("Bot", reply);
+      }, 200);
+      input.value = "";
+    };
+    document.getElementById("input").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") document.getElementById("send").click();
+    });
+
+    // Welcome message if chat is empty
+    if (chatHistory.length === 0) {
+      addMessage("Bot", "Welcome to <b>Economy Chatbot</b>! Type <code>help</code> to see 100 economy commands. Enjoy the black, blue & green theme!");
+    } else {
+      renderChatHistory();
+    }
+  </script>
+</body>
+</html>
